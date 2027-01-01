@@ -24,9 +24,7 @@ manifest:
 # Option A: materialize locked public community inputs
 ./pins/fetch-public-inputs.sh \
   --out-dir vendor-blobs/public-community-inputs \
-  --vendor-repo vendor-blobs/public-community-repo \
-  --update-pins \
-  --force
+  --vendor-repo vendor-blobs/public-community-repo
 ```
 
 The public community path is traceable and reproducible, but it is not the

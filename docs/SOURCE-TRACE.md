@@ -22,13 +22,10 @@ nix develop
   --archive-dir /mirror/was110/public-archives \
   --offline \
   --out-dir vendor-blobs/public-community-inputs \
-  --vendor-repo vendor-blobs/public-community-repo \
-  --update-pins \
-  --force
+  --vendor-repo vendor-blobs/public-community-repo
 ```
 
-This downloads the locked public archives, verifies archive and extracted
-file hashes, extracts:
+The script reads both local archives and checks the archives and the extracted files against the lock. It writes these files to a fresh directory.
 
 ```text
 vendor-blobs/public-community-inputs/

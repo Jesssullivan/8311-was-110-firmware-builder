@@ -112,7 +112,7 @@
         devShells = {
           default = pkgs.mkShell {
             name = "was110-audit";
-            packages = auditPackages;
+            packages = auditPackages ++ [ pkgs.just pkgs.diffutils ];
             shellHook = ''
               echo "8311 WAS-110 audit shell"
               echo "  verify pins: ./pins/verify.sh [--strict] <bfw.img> <basic-dir>"

@@ -190,9 +190,7 @@ Mirror-backed materialization is supported directly:
 ./pins/fetch-public-inputs.sh \
   --archive-dir /mirror/was110/public-archives \
   --offline \
-  --vendor-repo /secure/was110-public-community-repo \
-  --update-pins \
-  --force
+  --vendor-repo /secure/was110-public-community-repo
 ```
 
 See `docs/BAZEL-RBE.md` and `docs/VENDOR-BLOBS.md` for the concrete

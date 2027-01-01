@@ -12,9 +12,7 @@ For the locked public community baseline, materialize inputs from
 
 ```sh
 ./pins/fetch-public-inputs.sh \
-  --vendor-repo vendor-blobs/public-community-repo \
-  --update-pins \
-  --force
+  --vendor-repo vendor-blobs/public-community-repo
 ```
 
 This path is documented in `docs/SOURCE-TRACE.md`.
