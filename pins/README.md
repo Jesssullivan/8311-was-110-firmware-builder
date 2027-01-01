@@ -37,9 +37,7 @@ To materialize the locked public community baseline:
 ./pins/fetch-public-inputs.sh \
   --archive-dir /mirror/was110/public-archives \
   --offline \
-  --vendor-repo vendor-blobs/public-community-repo \
-  --update-pins \
-  --force
+  --vendor-repo vendor-blobs/public-community-repo
 ```
 
 This uses `pins/public-source-lock.json`, verifies archive hashes and

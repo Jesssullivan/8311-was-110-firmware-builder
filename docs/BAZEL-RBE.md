@@ -11,8 +11,8 @@ The model is:
 3. Bazel uploads those files to the remote CAS for the action.
 4. The remote worker runs `build.sh` with `SUDO=` and writes a release
    directory TreeArtifact.
-5. The release directory contains `manifest.json`, `provenance.intoto.json`,
-   `inputs.json`, and `SHA256SUMS`, then CI signs those files.
+5. The release workflow signs the manifest, the provenance statement and
+   the checksums. The checksums cover the pins file.
 
 ## Public mirror / staging model
 
@@ -32,15 +32,13 @@ to an approved CAS. The important invariant is that Bazel sees the exact
 files as declared action inputs; URLs and mutable release pages are not the
 release identity.
 
-Materialize from an internal mirror with:
+Use fresh output directories when importing an internal mirror. Keep the committed pins unchanged.
 
 ```sh
 ./pins/fetch-public-inputs.sh \
   --archive-dir /mirror/was110/public-archives \
   --offline \
-  --vendor-repo /secure/was110-public-community-repo \
-  --update-pins \
-  --force
+  --vendor-repo /secure/was110-public-community-repo
 ./pins/verify-vendor-repo.sh /secure/was110-public-community-repo
 ```
 
@@ -290,20 +288,29 @@ path:
 nix shell nixpkgs#bazelisk -c ./tests/test-bazel-vendor-rule.sh
 ```
 
-To prove the public-community handoff through an external executor without
-building a full firmware release, materialize and verify the public vendor repo
-first, then build:
+## Public handoff
+
+To verify the public inputs before building firmware, put the two archives
+from `pins/public-source-lock.json` in the mirror. Run the recipe at the
+repository root in the audit shell.
 
 ```sh
-bazel build \
-  --inject_repository=was110_vendor_blobs=/absolute/was110-public-community-repo \
-  //:public_vendor_handoff_fixture
+just --no-dotenv public-handoff /absolute/path/to/public-archive-mirror
 ```
 
-That fixture hashes the declared public-community blob labels as action inputs.
-It is intentionally tagged `manual` and requires an injected
-`was110_vendor_blobs` repository, so ordinary CI does not silently fetch or
-publish public inputs.
+The default mirror is `vendor-blobs/public-archive-mirror`. The recipe
+reads the archives offline. Bazelisk can download Bazel 9.1.0 and Bazel can
+fetch its own dependencies. The recipe uses a temporary repository and
+leaves the tracked pins unchanged. Refreshing a fetch date alone would
+change the fifth input.
+
+The manual target `//:public_vendor_handoff_fixture` hashes the four
+binary inputs and the pins file. After a successful build,
+`pins/verify_public_handoff.py` checks all five paths and digests through
+a temporary Bazel output link for that invocation. The recipe prints the
+verified checksum rows before removing the link. The check establishes
+which inputs Bazel received. A remote execution claim requires a separate
+execution record. The firmware build and release checks remain separate.
 
 ## Kernel bundle tar
 

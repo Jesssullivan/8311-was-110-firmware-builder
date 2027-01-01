@@ -50,6 +50,31 @@ jq -e '
 "$BASE_DIR/audit/collect-running-bundle.sh" --help >/dev/null 2>&1
 "$BASE_DIR/pins/verify-public-source-lock.sh" >/dev/null
 
+# Exercise the report reader without running Bazel or loading vendor files.
+FIXTURE="$TMP/fixture.SHA256SUMS"
+PREFIX='external/+local_repository+was110_vendor_blobs/'
+check_handoff() {
+  python3 -IB "$BASE_DIR/pins/verify_public_handoff.py" "$1"
+}
+{
+  jq -r --arg prefix "$PREFIX" '
+    .inputs |
+    (.bfw_image.sha256 + "  " + $prefix + "bfw.img"),
+    (.basic_image_dir.files | to_entries[] |
+      .value.sha256 + "  " + $prefix + "basic/" + .key)
+  ' "$BASE_DIR/pins/inputs.json"
+  printf '%s  %spins.inputs.json\n' "$(sha256 "$BASE_DIR/pins/inputs.json")" "$PREFIX"
+} > "$FIXTURE"
+check_handoff "$FIXTURE" >/dev/null
+for change in '1d' '1p' 's|basic/kernel.bin|other/kernel.bin|' \
+  's|was110_vendor_blobs|other_repository|' '/pins.inputs.json/s/^./x/'; do
+  sed "$change" "$FIXTURE" > "$TMP/wrong-handoff"
+  if check_handoff "$TMP/wrong-handoff" >/dev/null 2>&1; then
+    echo "invalid public handoff unexpectedly passed: $change" >&2
+    exit 1
+  fi
+done
+
 VENDOR_REPO="$TMP/vendor-repo"
 "$BASE_DIR/pins/import-vendor-blobs.sh" \
   --pins "$PINS" \
