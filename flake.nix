@@ -22,6 +22,7 @@
           gnutar
           jq
           p7zip
+          python3
           xz
           gzip
           lz4
@@ -39,7 +40,6 @@
           mtdutils
           ubootTools
           (perl.withPackages (ps: [ ps.DigestCRC ]))
-          python3
           pcre
           p7zip
           binwalk
@@ -158,7 +158,8 @@
                 gnutar
                 jq
                 p7zip
-              ];
+                python3
+              ] ++ lib.optional pkgs.stdenv.isLinux pkgs.ubootTools;
               src = ./.;
             } ''
             cp -R "$src" source

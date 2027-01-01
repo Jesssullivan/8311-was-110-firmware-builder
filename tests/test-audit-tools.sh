@@ -136,6 +136,91 @@ grep -q 'audit-summary.md' "$OUT/SHA256SUMS"
 grep -q 'WAS-110 Release Audit Summary' "$OUT/audit-summary.md"
 "$BASE_DIR/audit/verify-release-pack.sh" "$OUT" >/dev/null
 
+# Recompute outer checksums when testing the inner manifest and statement.
+VERIFY="$BASE_DIR/audit/verify-release-pack.sh"
+BAD="$TMP/bad-pack"
+unexpected=0
+reset_pack() {
+  rm -rf "$BAD"
+  cp -R "$OUT" "$BAD"
+}
+reject_pack() {
+  if "$VERIFY" "$BAD" >"$TMP/result" 2>&1; then
+    echo "invalid pack accepted: $1" >&2
+    unexpected=$((unexpected+1))
+  fi
+}
+reject_edit() {
+  reset_pack
+  jq "$2" "$OUT/$1" > "$BAD/$1"
+  write_sums "$BAD"
+  reject_pack "$1 $2"
+}
+
+reset_pack
+for name in SHA256SUMS manifest.json provenance.intoto.json; do
+  printf 'detached signature fixture\n' > "$BAD/$name.bundle"
+done
+"$VERIFY" "$BAD" >/dev/null
+
+for name in SHA256SUMS provenance.intoto.json audit-summary.md kernel.bin; do
+  reset_pack
+  rm "$BAD/$name"
+  if [ "$name" != SHA256SUMS ]; then write_sums "$BAD"; fi
+  reject_pack "missing $name"
+done
+
+reset_pack
+sed '1d' "$OUT/SHA256SUMS" > "$BAD/SHA256SUMS"
+reject_pack "incomplete checksums"
+reset_pack
+head -1 "$OUT/SHA256SUMS" >> "$BAD/SHA256SUMS"
+reject_pack "duplicate checksum"
+reset_pack
+echo 'bad checksum' >> "$BAD/SHA256SUMS"
+reject_pack "malformed checksum"
+reset_pack
+tr '\n' '\r' < "$OUT/SHA256SUMS" > "$BAD/SHA256SUMS"
+reject_pack "carriage returns instead of newlines"
+reset_pack
+printf 'Kernel artifact\n' > "$BAD/kernel.bin"
+test "$(sz "$BAD/kernel.bin")" = "$(sz "$OUT/kernel.bin")"
+reject_pack "same-size kernel changed"
+reset_pack
+printf 'extra\n' > "$BAD/extra.img"
+reject_pack "unlisted file"
+write_sums "$BAD"
+reject_pack "file absent from manifest"
+reset_pack
+mv "$BAD/kernel.bin" "$TMP/link-target"
+ln -s "$TMP/link-target" "$BAD/kernel.bin"
+reject_pack "linked kernel"
+reset_pack
+printf 'changed\n' >> "$BAD/kernel.bin"
+write_sums "$BAD"
+reject_pack "kernel differs from manifest"
+reset_pack
+echo '{' > "$BAD/manifest.json"
+write_sums "$BAD"
+reject_pack "malformed manifest"
+reset_pack
+awk '{ print } NR == 1 { print "  \"artifacts\": {}," }' "$OUT/manifest.json" > "$BAD/manifest.json"
+write_sums "$BAD"
+reject_pack "duplicate JSON key"
+
+reject_edit manifest.json '.artifacts = {}'
+reject_edit manifest.json '.artifacts["kernel.bin"].size_bytes += 1'
+reject_edit manifest.json '.build_inputs.kernel.allow_module_mismatch = true'
+reject_edit manifest.json 'del(.build_inputs.kernel.build_provenance)'
+reject_edit provenance.intoto.json '.subject = []'
+reject_edit provenance.intoto.json '.subject |= .[1:]'
+reject_edit provenance.intoto.json '.subject += [.subject[0]]'
+reject_edit provenance.intoto.json '.subject[0].name = "../other"'
+reject_edit provenance.intoto.json '.subject[0].digest.sha256 = "wrong"'
+reject_edit provenance.intoto.json '._type = "other"'
+reject_edit provenance.intoto.json '.predicateType = "other"'
+test "$unexpected" -eq 0
+
 POLICY_OUT="$TMP/policy-out"
 mkdir -p "$POLICY_OUT"
 required_artifacts=(
