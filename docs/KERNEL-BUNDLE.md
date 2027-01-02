@@ -51,6 +51,21 @@ evidence-only tar from the pinned public community release. Use
 consume that tar's unpacked bundle via `--kernel-bundle` without claiming
 source-built kernel coverage.
 
+On x86_64 Linux, run these checks from the repository root.
+
+```bash
+nix build .#knownGoodKernelBundle
+(cd result && sha256sum --check --strict --quiet SHA256SUMS)
+nix build --no-link .#checks.x86_64-linux.kernel-bundle-checksums
+```
+
+The list covers the tar and each regular file in the expanded bundle,
+including the verification reports. It excludes only the top-level
+checksum file. The Nix check also compares the list with the finished
+output. It repacks the installed tree and compares the tar files byte for
+byte to catch changed link targets. Use a trusted copy of the checksums
+when verifying a transfer.
+
 Recommended `kernel-build.json` shape:
 
 ```json

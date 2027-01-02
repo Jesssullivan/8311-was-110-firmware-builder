@@ -62,7 +62,10 @@ pkgs.stdenv.mkDerivation {
 
         (
           cd "$out"
-          find . -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          # Complete the list before opening a file inside the tree being hashed.
+          find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > "$TMPDIR/bundle.sha256"
+          mv "$TMPDIR/bundle.sha256" SHA256SUMS
+          sha256sum --check --strict --quiet SHA256SUMS
         )
 
         runHook postInstall
