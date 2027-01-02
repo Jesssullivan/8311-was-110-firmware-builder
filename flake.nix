@@ -220,6 +220,23 @@
           '';
         } // lib.optionalAttrs pkgs.stdenv.isLinux {
           public-community-release-eval = publicCommunityRelease;
+          kernel-bundle-checksums = pkgs.runCommand "was110-kernel-bundle-checksums"
+            {
+              nativeBuildInputs = with pkgs; [
+                bash binutils coreutils diffutils findutils gawk gnugrep gnused gnutar jq ubootTools
+              ];
+            } ''
+            cp -R ${./audit} audit
+            chmod -R u+w audit
+            patchShebangs audit
+            ./audit/pack-kernel-bundle.sh ${knownGoodKernelBundle}/kernel-bundle "$TMPDIR/repacked.tar"
+            cd ${knownGoodKernelBundle}
+            cmp "$TMPDIR/repacked.tar" known-good-kernel-bundle.tar
+            sha256sum --check --strict --quiet SHA256SUMS
+            find . -type f ! -path ./SHA256SUMS -print0 \
+              | LC_ALL=C sort -z | xargs -0 sha256sum | cmp - SHA256SUMS
+            touch "$out"
+          '';
         };
       });
 }
