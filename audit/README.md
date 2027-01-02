@@ -10,7 +10,7 @@ review.
 | `provenance.sh [manifest] [out]` | after manifest generation | `out/provenance.intoto.json` - in-toto/SLSA-shaped provenance for the artifact set |
 | `release-summary.sh [out/] [summary.md]` | audit prep | human-readable release summary derived from `manifest.json` |
 | `release-pack.sh [out/]` | after a build | `manifest.json`, `provenance.intoto.json`, `audit-summary.md`, `inputs.json`, and `SHA256SUMS` in the output dir |
-| `verify-release-pack.sh [out/]` | after release-pack/download | runs `verify_release_pack.py` with Python 3 to compare files, sizes, hashes and provenance subjects |
+| `verify-release-pack.sh [out/]` | after release-pack/download | compares artifacts, bundled inputs and the provenance statement with the manifest |
 | `verify-release-policy.sh [out/]` | release gate | enforces lab policy: pinned vendor inputs, known source rev, safe kernel provenance, required artifacts |
 | `verify-cve-baseline.sh <csv> [manifest]` | release gate / audit prep | validates the per-release kernel CVE baseline schema and manifest identity |
 | `verify-fwenv-profile.sh <profile> [dump]` | post-flash, CI fixture | validates expected `8311_*` fwenv state |
@@ -27,9 +27,19 @@ The checksums also cover the manifest, statement and audit summary. Links and
 extra files fail verification. The signing workflow adds three detached
 `.bundle` files afterward. Use cosign separately to verify their signatures.
 
-The manifest is the document we sign (`cosign sign-blob` in CI)
-and attach to GitHub releases. The verify script is what an auditor runs
-against a live unit to confirm "this device is on this release".
+The pack check uses the pins in `inputs.json`, including private overrides.
+It compares the recorded input material, the build settings and the shipped
+kernel and bootcore. When the pack includes a public source lock, it checks
+the version and vendor input hashes and sizes against those pins. For an
+external kernel it checks the bundled `kernel-build.json` against the
+embedded record and its digest. A declared release must match a readable
+kernel banner. When the bundle supplies a module or firmware tree hash,
+the recorded installed hash must match it.
+
+The provenance must describe the same revision, materials, build
+parameters, timestamps and kernel banner. These comparisons establish
+consistency within the pack. Use `verify-release-policy.sh` for release
+policy and `verify-device.sh` for an authorized on-device comparison.
 
 See `docs/RUNBOOK.md` for the end-to-end procedure and `docs/KERNEL-AUDIT.md`
 for what the kernel-banner string actually tells us about CVE exposure.
