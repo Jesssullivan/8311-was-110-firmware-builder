@@ -150,6 +150,7 @@
             {
               nativeBuildInputs = with pkgs; [
                 bash
+                binutils
                 coreutils
                 findutils
                 gawk

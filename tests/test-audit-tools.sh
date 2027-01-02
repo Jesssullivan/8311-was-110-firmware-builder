@@ -103,47 +103,54 @@ if "$BASE_DIR/pins/verify-vendor-repo.sh" "$TMP/vendor-repo-tampered" >/dev/null
   exit 1
 fi
 
+# Exercise the production packer with the private override from this test.
+BUILDER="$TMP/fixture-builder"
+mkdir -p "$BUILDER/pins"
+cp -R "$BASE_DIR/audit" "$BUILDER/audit"
+cp "$PINS" "$BUILDER/pins/inputs.json"
+
 OUT="$TMP/out"
 mkdir -p "$OUT"
-printf 'kernel artifact\n' > "$OUT/kernel.bin"
-printf 'bootcore artifact\n' > "$OUT/bootcore.bin"
+printf 'Linux version fixture\n' > "$OUT/kernel.bin"
+cp "$BASIC/bootcore.bin" "$OUT/bootcore.bin"
 printf 'rootfs artifact\n' > "$OUT/rootfs.img"
-printf '{"schema_version":1,"kind":"8311-was-110-kernel-build"}\n' > "$OUT/kernel-build.json"
-cat > "$OUT/build-inputs.json" <<'JSON'
-{
+jq -n --arg hash "$(sha256 "$OUT/kernel.bin")" '{
+  schema_version: 1, kind: "8311-was-110-kernel-build",
+  source: {repo: "fixture", rev: "fixture"}, kernel: {release: "fixture"}, outputs: {kernel_bin_sha256: $hash}
+}' > "$OUT/kernel-build.json"
+jq -n \
+  --arg kernel "$(sha256 "$OUT/kernel.bin")" --argjson kernel_size "$(sz "$OUT/kernel.bin")" \
+  --arg bootcore "$(sha256 "$OUT/bootcore.bin")" --argjson bootcore_size "$(sz "$OUT/bootcore.bin")" \
+  --arg provenance "$(sha256 "$OUT/kernel-build.json")" --slurpfile record "$OUT/kernel-build.json" \
+  '{
   "schema_version": 1,
   "firmware": {"variant": "basic", "version": "test", "revision": "test"},
   "kernel": {
     "variant": "external",
     "source": "external:kernel-bundle",
     "source_path": "/tmp/kernel.bin",
-    "sha256": "fixture",
-    "size_bytes": 16,
+    "sha256": $kernel,
+    "size_bytes": $kernel_size,
     "banner": "Linux version fixture",
     "modules_source": "/tmp/lib/modules",
     "firmware_source": "",
     "allow_module_mismatch": false,
     "build_provenance_path": "/tmp/kernel-build.json",
-    "build_provenance_sha256": "fixture",
-    "build_provenance": {
-      "schema_version": 1,
-      "kind": "8311-was-110-kernel-build",
-      "source": {"repo": "fixture", "rev": "fixture"}
-    }
+    "build_provenance_sha256": $provenance,
+    "build_provenance": $record[0]
   },
   "bootcore": {
     "variant": "basic",
     "source": "basic-image-dir:bootcore.bin",
     "source_path": "/tmp/bootcore.bin",
-    "sha256": "fixture",
-    "size_bytes": 17
+    "sha256": $bootcore,
+    "size_bytes": $bootcore_size
   },
   "rootfs": {
     "bfw_source_path": "/tmp/rootfs-bfw.img",
     "basic_source_path": "/tmp/rootfs.img"
   }
-}
-JSON
+}' > "$OUT/build-inputs.json"
 
 "$BASE_DIR/audit/fingerprint.sh" "$OUT" >/dev/null
 jq -e '.artifacts["kernel.bin"].sha256 and .build_inputs.kernel.source == "external:kernel-bundle" and .build_inputs.kernel.build_provenance.kind == "8311-was-110-kernel-build"' "$OUT/manifest.json" >/dev/null
@@ -151,7 +158,7 @@ jq -e '.artifacts["kernel.bin"].sha256 and .build_inputs.kernel.source == "exter
 "$BASE_DIR/audit/provenance.sh" "$OUT/manifest.json" "$OUT/provenance.intoto.json" >/dev/null
 jq -e '.predicateType == "https://slsa.dev/provenance/v1" and (.subject | length) >= 3 and .predicate.buildDefinition.externalParameters.kernel_build_provenance.kind == "8311-was-110-kernel-build"' "$OUT/provenance.intoto.json" >/dev/null
 
-"$BASE_DIR/audit/release-pack.sh" "$OUT" >/dev/null
+"$BUILDER/audit/release-pack.sh" "$OUT" >/dev/null
 test -f "$OUT/inputs.json"
 test -f "$OUT/audit-summary.md"
 test -f "$OUT/SHA256SUMS"
@@ -208,7 +215,7 @@ reset_pack
 tr '\n' '\r' < "$OUT/SHA256SUMS" > "$BAD/SHA256SUMS"
 reject_pack "carriage returns instead of newlines"
 reset_pack
-printf 'Kernel artifact\n' > "$BAD/kernel.bin"
+printf 'Linux version Fixture\n' > "$BAD/kernel.bin"
 test "$(sz "$BAD/kernel.bin")" = "$(sz "$OUT/kernel.bin")"
 reject_pack "same-size kernel changed"
 reset_pack
@@ -244,6 +251,140 @@ reject_edit provenance.intoto.json '.subject[0].name = "../other"'
 reject_edit provenance.intoto.json '.subject[0].digest.sha256 = "wrong"'
 reject_edit provenance.intoto.json '._type = "other"'
 reject_edit provenance.intoto.json '.predicateType = "other"'
+reject_edit manifest.json '.pinned_inputs.bfw_image.size_bytes += 1'
+reject_edit manifest.json '.build_inputs.bootcore.size_bytes += 1'
+reject_edit manifest.json '.kernel.rebuilt_from_source = false'
+reject_edit manifest.json '.kernel.banner = "other"'
+reject_edit manifest.json '.schema_version = true'
+reject_edit manifest.json '.git.commit_epoch += 1'
+reject_edit provenance.intoto.json 'del(.predicate)'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.buildType = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.externalParameters.firmware_variant = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.externalParameters.kernel_variant = "basic"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.externalParameters.bootcore_variant = "bfw"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.externalParameters.allow_module_mismatch = 0'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.externalParameters.kernel_build_provenance.source.rev = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.internalParameters.source_date_epoch += 1'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.internalParameters.host_uname = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.resolvedDependencies |= .[1:]'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.resolvedDependencies[0].digest.gitCommit = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.resolvedDependencies[0].uri = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.resolvedDependencies[1].digest.sha256 = "other"'
+reject_edit provenance.intoto.json '.predicate.buildDefinition.resolvedDependencies += [.predicate.buildDefinition.resolvedDependencies[0]]'
+reject_edit provenance.intoto.json '.predicate.runDetails.metadata.startedOn = "other"'
+reject_edit provenance.intoto.json '.predicate.runDetails.metadata.finishedOn = "other"'
+reject_edit provenance.intoto.json '.predicate.runDetails.byproducts[0].value = "other"'
+
+# A change of order alone does not change a dependency.
+reset_pack
+jq '.predicate.buildDefinition.resolvedDependencies |= reverse' \
+  "$OUT/provenance.intoto.json" > "$BAD/provenance.intoto.json"
+write_sums "$BAD"
+"$VERIFY" "$BAD" >/dev/null
+
+# Regenerate the manifest, provenance and checksums for inconsistent build records.
+repack() {
+  "$BUILDER/audit/release-pack.sh" "$BAD" >/dev/null
+}
+reject_input() {
+  reset_pack
+  jq "$1" "$OUT/build-inputs.json" > "$BAD/build-inputs.json"
+  repack
+  reject_pack "repacked $1"
+}
+reject_input '.kernel.sha256 = .bootcore.sha256'
+reject_input '.bootcore.sha256 = .kernel.sha256'
+reject_input '.kernel.size_bytes += 1'
+reject_input '.bootcore.size_bytes += 1'
+reject_input '.kernel.build_provenance_sha256 = .kernel.sha256'
+reject_input '.kernel.build_provenance.source.rev = "other"'
+reject_input '.kernel.variant = "basic"'
+reject_input '.kernel.source = "external:kernel-file"'
+reject_input '.bootcore.source = "bfw-image:bootcore.bin"'
+reject_input '.kernel.banner = "different"'
+
+# An external kernel can reuse vendor firmware when no firmware tree is supplied.
+reset_pack
+jq '.kernel += {firmware_tree_sha256: "", installed_firmware_tree_sha256: ("c" * 64)}' \
+  "$OUT/build-inputs.json" > "$BAD/build-inputs.json"
+repack
+"$VERIFY" "$BAD" >/dev/null
+
+for tree in modules firmware; do
+  reset_pack
+  field="${tree}_tree_sha256"
+  jq --arg f "$field" '.kernel[$f] = ("b" * 64) | .kernel["installed_" + $f] = .kernel[$f]' \
+    "$OUT/build-inputs.json" > "$BAD/build-inputs.json"
+  repack
+  "$VERIFY" "$BAD" >/dev/null
+  reject_input ".kernel.$field = (\"b\" * 64) | .kernel.installed_$field = (\"c\" * 64)"
+  reject_input ".kernel.$field = \"invalid\" | .kernel.installed_$field = .kernel.$field"
+done
+
+reset_pack
+rm "$BAD/kernel-build.json"
+repack
+reject_pack "missing external provenance"
+
+# Even an updated external record and its matching digest must refer to this kernel.
+for edit in '.outputs.kernel_bin_sha256 = ("f" * 64)' '.kernel.release = "different"'; do
+  reset_pack
+  jq "$edit" "$OUT/kernel-build.json" > "$BAD/kernel-build.json"
+  jq --arg hash "$(sha256 "$BAD/kernel-build.json")" --slurpfile record "$BAD/kernel-build.json" \
+    '.kernel.build_provenance_sha256 = $hash | .kernel.build_provenance = $record[0]' \
+    "$OUT/build-inputs.json" > "$BAD/build-inputs.json"
+  repack
+  reject_pack "external kernel $edit"
+done
+
+# A change to the pin file outside .inputs still changes the material hash.
+reset_pack
+jq '.materials["pins/inputs.json"].sha256 = ("c" * 64)' "$OUT/manifest.json" > "$BAD/manifest.json"
+"$BASE_DIR/audit/provenance.sh" "$BAD/manifest.json" "$BAD/provenance.intoto.json" >/dev/null
+write_sums "$BAD"
+reject_pack "pin material and provenance disagree with shipped inputs"
+
+# A public lock describes the input files, before any root filesystem changes.
+reset_pack
+rm "$BAD/kernel-build.json"
+jq '.kernel |= (.variant = "basic" | .source = "basic-image-dir:kernel.bin" |
+  .build_provenance = null | .build_provenance_path = "" | .build_provenance_sha256 = "")' \
+  "$OUT/build-inputs.json" > "$BAD/build-inputs.json"
+jq --slurpfile build "$BAD/build-inputs.json" \
+  '.inputs.basic_image_dir.files["kernel.bin"] = ($build[0].kernel | {sha256, size_bytes})' \
+  "$PINS" > "$BUILDER/pins/inputs.json"
+jq '{
+  schema_version: 1,
+  kind: "8311-was-110-public-community-source-lock",
+  version_label: .inputs.bfw_image.vendor_version,
+  sources: {
+    bfw_image: {extract: (.inputs.bfw_image | {sha256, size_bytes})},
+    basic_image_dir: {extract: {files: .inputs.basic_image_dir.files}}
+  }
+}' "$BUILDER/pins/inputs.json" > "$BAD/public-source-lock.json"
+repack
+"$VERIFY" "$BAD" >/dev/null
+cp -R "$BAD" "$TMP/public"
+for edit in \
+  '.sources.bfw_image.extract.size_bytes += 1' \
+  '.sources.basic_image_dir.extract.files["bootcore.bin"].sha256 = ("a" * 64)' \
+  '.sources.basic_image_dir.extract.files["kernel.bin"].size_bytes += 1' \
+  'del(.sources.basic_image_dir.extract.files["rootfs.img"])' \
+  '.version_label = "other"'; do
+  jq "$edit" "$TMP/public/public-source-lock.json" > "$BAD/public-source-lock.json"
+  repack
+  reject_pack "source lock $edit"
+done
+for part in kernel bootcore; do
+  rm -rf "$BAD"
+  cp -R "$TMP/public" "$BAD"
+  printf 'extra\n' >> "$BAD/$part.bin"
+  jq --arg part "$part" --arg hash "$(sha256 "$BAD/$part.bin")" --argjson size "$(sz "$BAD/$part.bin")" \
+    '.[$part].sha256 = $hash | .[$part].size_bytes = $size' \
+    "$TMP/public/build-inputs.json" > "$BAD/build-inputs.json"
+  repack
+  reject_pack "basic $part differs from the pin"
+done
 test "$unexpected" -eq 0
 
 POLICY_OUT="$TMP/policy-out"
